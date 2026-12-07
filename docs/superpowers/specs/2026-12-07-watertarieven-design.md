@@ -13,7 +13,7 @@ for Oudenburg (8460) and wants to spare other users the work.
 The user picks their municipality during setup; the integration knows which water company serves
 it and exposes the prices as sensors that the Energy panel and automations can use.
 
-It is published (HACS / Home Assistant Marketplace), unofficial, and modelled on the author's
+It is published (Home Assistant Marketplace, which replaced HACS), unofficial, and modelled on the author's
 `ha-energiebe` integration (`modbase/ha-energiebe`): same repo layout, config/options flow,
 coordinator, tests and README style.
 
@@ -225,7 +225,7 @@ Exact file split and field names are left to the builder, as long as each price 
 
 - Home Assistant custom integration, installable as a custom repository the same way as
   `ha-energiebe` (Marketplace badge, `hacs.json`, GitHub releases), same Python and HA version
-  floor. Submitting to the HACS default list is out of scope for v1 (decision made during review).
+  floor. Getting listed in the Marketplace by default (beyond adding it as a custom repository) is out of scope for v1 (decision made during review).
 - No runtime network access, no external Python dependencies in the integration.
 - Unofficial; README carries the same disclaimer style as `ha-energiebe` (not affiliated with
   De Watergroep, VMM or VNR; check your invoice).
