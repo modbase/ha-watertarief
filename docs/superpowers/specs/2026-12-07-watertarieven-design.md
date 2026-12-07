@@ -36,6 +36,7 @@ coordinator, tests and README style.
 - Water companies other than De Watergroep (the data model supports them; the data is not added).
 - Brussels (Vivaqua) and Wallonia (SWDE): different tariff structure.
 - Social tariff, non-household customers, connections with more than one dwelling.
+- More than one household per Home Assistant install.
 - Bill forecasting or invoice reconciliation.
 
 ## Anti-goals
@@ -124,7 +125,9 @@ it are the ones willing to configure a meter sensor.
    (rule 4 above), a second step asks which one.
 2. **Number of domiciled residents** (integer, 0 or more).
 
-One config entry per household. The entry title is the municipality name.
+One household per Home Assistant install: the manifest sets `single_config_entry`, so a second
+setup is refused. The entry title is the municipality name. A second property (holiday home,
+rental) is a non-goal; allowing it later would change entity IDs, so it stays out.
 
 ### Options (Configure)
 
@@ -136,19 +139,18 @@ One config entry per household. The entry title is the municipality name.
 
 ### Entities
 
-All under one device per entry, named "Watertarieven `<municipality>`". Entities use
-`has_entity_name`, so their IDs follow the device name; for Oudenburg the first entry gets the IDs
-below. Unique IDs are built from the config entry ID and a fixed key, so renames and later
-releases never change them (decision made during review). Prices incl. VAT.
+One device named "Watertarieven". Entities use `has_entity_name`, so with that device name they
+get the IDs below. Unique IDs are built from the config entry ID and a fixed key, so later
+releases never change them. Prices incl. VAT.
 
-| Entity (Oudenburg example) | Key | Unit | Default |
+| Entity | Key | Unit | Default |
 | --- | --- | --- | --- |
-| `sensor.watertarieven_oudenburg_basic_price` | `basic_price` | EUR/m³ | on |
-| `sensor.watertarieven_oudenburg_comfort_price` | `comfort_price` | EUR/m³ | on |
-| `sensor.watertarieven_oudenburg_basic_volume` | `basic_volume` | m³ | on |
-| `sensor.watertarieven_oudenburg_fixed_charge` | `fixed_charge` | EUR (per year) | on |
-| `sensor.watertarieven_oudenburg_current_price` | `current_price` | EUR/m³ | only with comfort tracking |
-| `sensor.watertarieven_oudenburg_remaining_basic_volume` | `remaining_basic_volume` | m³ | only with comfort tracking |
+| `sensor.watertarieven_basic_price` | `basic_price` | EUR/m³ | on |
+| `sensor.watertarieven_comfort_price` | `comfort_price` | EUR/m³ | on |
+| `sensor.watertarieven_basic_volume` | `basic_volume` | m³ | on |
+| `sensor.watertarieven_fixed_charge` | `fixed_charge` | EUR (per year) | on |
+| `sensor.watertarieven_current_price` | `current_price` | EUR/m³ | only with comfort tracking |
+| `sensor.watertarieven_remaining_basic_volume` | `remaining_basic_volume` | m³ | only with comfort tracking |
 
 Price sensor attributes: the components excl. VAT (drinking water, bovengemeentelijke,
 gemeentelijke), VAT rate, water company, municipality, tariff year in use, `valid_from`, and a
