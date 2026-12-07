@@ -236,8 +236,13 @@ Exact file split and field names are left to the builder, as long as each price 
 - Unit tests for the tariff maths with the Oudenburg 2026 reference values above.
 - Data tests: schema validation, every De Watergroep municipality resolves to a price for the
   current year, `valid_from` ordering, no gaps.
-- Config/options flow and sensor tests with `pytest-homeassistant-custom-component`, as in
-  `ha-energiebe`.
+- Tariff maths, data, comfort logic and options logic live in modules that do not import Home
+  Assistant and are tested with plain `unittest`, as in `ha-energiebe` (fast, no install).
+- The Home Assistant side (setup and options flows, the contract entity IDs, comfort tracking
+  with restore and the meter listener, the midnight and 1 January recompute, repair issues) is
+  tested with `pytest-homeassistant-custom-component` (decision made after review; `ha-energiebe`
+  has no such tests, but this integration has more Home Assistant code). CI runs both; the tariff
+  watcher runs only the fast tests, since its PRs only change data.
 - Comfort tracking: meter increments, meter reset, restart restore, billing year rollover.
 - Watcher parsers tested against saved copies of the source documents.
 

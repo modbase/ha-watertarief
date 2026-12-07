@@ -4,9 +4,9 @@
 
 **Goal:** A Home Assistant custom integration that exposes De Watergroep's integral water price, comfort price, basic volume and fixed charge for the user's municipality, with an opt-in comfort-tracking price, plus a GitHub workflow that proposes tariff updates.
 
-**Architecture:** Pure-Python modules (`tariffs.py`, `data.py`, `comfort.py`, `options.py`) hold all logic and are tested without Home Assistant, the same way `ha-energiebe` does it. Thin HA glue (`__init__.py`, `config_flow.py`, `sensor.py`) wires them to entities, options and repair issues. Tariff data ships as JSON in the integration; a separate `tools/` watcher, run by GitHub Actions, proposes data changes as PRs or issues.
+**Architecture:** Pure-Python modules (`tariffs.py`, `data.py`, `comfort.py`, `options.py`) hold all logic and are tested without Home Assistant, the same way `ha-energiebe` does it. HA glue (`__init__.py`, `config_flow.py`, `sensor.py`) wires them to entities, options and repair issues and is tested with `pytest-homeassistant-custom-component`. Tariff data ships as JSON in the integration; a separate `tools/` watcher, run by GitHub Actions, proposes data changes as PRs or issues.
 
-**Tech Stack:** Python 3.13 on Home Assistant 2026.3+; stdlib only inside the integration (`json`, `decimal`, `dataclasses`, `datetime`); `unittest` for tests; `pypdf` only in `tools/` (watcher), never in `manifest.json` `requirements`.
+**Tech Stack:** Python 3.13 on Home Assistant 2026.3+; stdlib only inside the integration (`json`, `decimal`, `dataclasses`, `datetime`); `unittest` for the pure modules, `pytest-homeassistant-custom-component` (pinned in `requirements_test.txt`) for the HA glue; `pypdf` only in `tools/` (watcher), never in `manifest.json` `requirements`.
 
 **Spec:** `docs/superpowers/specs/2026-12-07-watertarief-design.md`
 
@@ -17,23 +17,24 @@
 - `manifest.json`: `"single_config_entry": true`, `"config_flow": true`, `"integration_type": "service"`, `"iot_class": "calculated"`, `"requirements": []`, `"codeowners": ["@modbase"]`.
 - No runtime network access.
 - All money in `decimal.Decimal`; VAT `Decimal("0.06")`; prices exposed incl. VAT.
-- Tests run with no pytest and no pip: `python3 -m unittest discover -s tests -v`, on Python 3.11 or newer, with Home Assistant not installed. So `tariffs.py`, `data.py`, `comfort.py` and `options.py` must not import `homeassistant` and must not import each other's HA-dependent modules. Load them through `tests/loader.py` (copy of `ha-energiebe/tests/loader.py` with `PACKAGE = "watertarief_under_test"` and `ROOT` pointing at `custom_components/watertarief`).
+- Two test suites:
+  - `tests/` (pure): `python3 -m unittest discover -s tests -v`, no pip, Python 3.11 or newer, Home Assistant not installed.
+  - `tests_ha/` (HA glue): `pytest` with `pytest-homeassistant-custom-component`, Python 3.13. Locally: `uv venv -p 3.13 .venv && uv pip install -p .venv -r requirements_test.txt && .venv/bin/pytest`.
+  - Nothing in `tests/` imports `homeassistant`; so `tariffs.py`, `data.py`, `comfort.py` and `options.py` must not import `homeassistant` and must not import each other's HA-dependent modules. Load them through `tests/loader.py` (copy of `ha-energiebe/tests/loader.py` with `PACKAGE = "watertarief_under_test"` and `ROOT` pointing at `custom_components/watertarief`).
 - README and code in English; translations `en.json` and `nl.json`.
 - No em dashes or en dashes in any text (code comments, docs, commit messages, UI strings).
 - Commit messages: conventional (`feat:`, `fix:`, `docs:`, `chore:`, `test:`), no `Co-Authored-By` trailer.
 - Work on branch `feat/integration` (created from `docs/design` once the plan is approved); `main` only via PR.
 
-**Deviation from the spec (planner's call):** the spec's Testing section says flow and sensor tests use `pytest-homeassistant-custom-component` "as in `ha-energiebe`". `ha-energiebe` actually tests HA-free with `unittest` and validates the glue with hassfest. This plan follows `ha-energiebe`: the glue stays thin, its decisions live in tested pure modules, and Task 8 checks the glue on a real Home Assistant. Task 1 corrects that line in the spec.
-
-**Deviation 2 (planner's call):** the spec says comfort tracking handles meter resets "the same way `utility_meter` does". `utility_meter` counts the full new value after a drop, which would add the whole meter total when the HomeWizard meter briefly reports 0 (this happened on the author's HA on 2026-12-02 and 2026-12-07). Here a reading of 0, unavailable, or lower than the last good reading is ignored and the next higher reading counts only its delta from the last good reading. Task 1 updates the spec.
+**Deviation from the spec (planner's call):** the spec says comfort tracking handles meter resets "the same way `utility_meter` does". `utility_meter` counts the full new value after a drop, which would add the whole meter total when the HomeWizard meter briefly reports 0 (this happened on the author's HA on 2026-12-02 and 2026-12-07). Here a reading of 0, unavailable, or lower than the last good reading is ignored and the next higher reading counts only its delta from the last good reading. Task 1 updates the spec.
 
 ## Review Focus
 
-1. Water meter briefly reports `0` or `unavailable` and then its real total: no consumption is added (test in Task 4).
-2. Water meter in litres instead of m³: consumption is converted, the threshold is still compared in m³ (test in Task 5, `options.meter_factor`).
+1. Water meter briefly reports `0` or `unavailable` and then its real total: no consumption is added (tests in Task 4 and Task 6, `test_zero_reading_ignored`).
+2. Water meter in litres instead of m³: consumption is converted, the threshold is still compared in m³ (tests in Task 5, `options.meter_factor`, and Task 6, `test_litre_meter`).
 3. Billing year start 29 February or 31 in a 30-day month: the start date clamps to the month's last day instead of crashing (test in Task 4).
 4. Residents 0 or 10: threshold 30 / 330 m³; fixed charge follows the verified floor rule and is never negative (test in Task 2).
-5. A data update removes or renames the configured municipality (merger): the entry still loads, sensors go unavailable and a repair issue names the municipality (test in Task 3, `TariffData.tariff_for` raises `LookupError`; glue in Task 6).
+5. A data update removes or renames the configured municipality (merger): the entry still loads, sensors go unavailable and a repair issue names the municipality (tests in Task 3, `TariffData.tariff_for` raises `LookupError`, and Task 6, `test_municipality_unknown_issue`).
 
 ---
 
@@ -43,7 +44,7 @@ Research only, no code. Everything later depends on these answers.
 
 **Files:**
 - Create: `docs/tariff-rules.md`
-- Modify: `docs/superpowers/specs/2026-12-07-watertarief-design.md` (Testing section and comfort-tracking reset rule, per the two deviations above; the four "to verify" items get their answers and a link to `docs/tariff-rules.md`)
+- Modify: `docs/superpowers/specs/2026-12-07-watertarief-design.md` (comfort-tracking reset rule, per the deviation above; the four "to verify" items get their answers and a link to `docs/tariff-rules.md`)
 
 **Interfaces:**
 - Produces: `docs/tariff-rules.md` with these sections, each answer with source URL or document name and the date checked:
@@ -116,7 +117,7 @@ def test_breakdown(self):
 
 **Files:**
 - Create: `custom_components/watertarief/data.py`, `custom_components/watertarief/data/flanders.json`, `custom_components/watertarief/data/municipalities.json`, `custom_components/watertarief/data/gemeentelijke_exceptions.json`, `custom_components/watertarief/data/companies/de_watergroep.json`
-- Test: `tests/test_data.py`, `tests/fixtures/data_minimal/` (a tiny hand-made data set with the same file layout)
+- Test: `tests/test_data.py`, `tests/fixtures/data_minimal/` (a tiny hand-made data set with the same file layout: three municipalities, one with a gemeentelijke exception, one served by two companies `de_watergroep` and `test_company`; entries for 2026 and 2027; Task 6's HA tests reuse it)
 
 **Interfaces:**
 - Consumes: `tariffs.Components`, `tariffs.FixedParts`.
@@ -211,12 +212,14 @@ def test_breakdown(self):
 
 **Files:**
 - Modify: `custom_components/watertarief/__init__.py`
-- Create: `custom_components/watertarief/config_flow.py`, `custom_components/watertarief/sensor.py`, `custom_components/watertarief/strings.json`, `custom_components/watertarief/translations/en.json`, `custom_components/watertarief/translations/nl.json`
+- Create: `custom_components/watertarief/config_flow.py`, `custom_components/watertarief/sensor.py`, `custom_components/watertarief/strings.json`, `custom_components/watertarief/translations/en.json`, `custom_components/watertarief/translations/nl.json`, `requirements_test.txt` (exact pin of the newest `pytest-homeassistant-custom-component` whose Home Assistant is 2026.3 or newer), `pyproject.toml` (`[tool.pytest.ini_options]` with `testpaths = ["tests_ha"]`, `asyncio_mode = "auto"`)
+- Modify: `.github/workflows/validate.yml` (add job `tests-ha`: Python 3.13, `pip install -r requirements_test.txt`, `pytest`)
+- Test: `tests_ha/conftest.py` (`pytest_plugins = "pytest_homeassistant_custom_component"`, autouse fixture using `enable_custom_integrations`, a fixture that patches `custom_components.watertarief.DATA_ROOT` to `tests/fixtures/data_minimal`), `tests_ha/test_config_flow.py`, `tests_ha/test_sensor.py`, `tests_ha/test_comfort_sensor.py`, `tests_ha/test_repairs.py`
 
 **Interfaces:**
 - Consumes: `data.load_data`, `data.DATA_ROOT`, `TariffData.municipalities/municipality/tariff_for/newest_year`, `tariffs.*`, `comfort.*`, `options.*`, `const.*`.
 - Produces:
-  - `__init__.py`: `async_setup_entry` loads `TariffData` once per HA run (`hass.async_add_executor_job(load_data, DATA_ROOT)`), stores it in `entry.runtime_data`, forwards to `sensor`, reloads on options update; `async_unload_entry`.
+  - `__init__.py`: imports `DATA_ROOT` by name (tests patch it there); `async_setup_entry` loads `TariffData` once per HA run (`hass.async_add_executor_job(load_data, DATA_ROOT)`), stores it in `entry.runtime_data`, forwards to `sensor`, reloads on options update; `async_unload_entry`.
   - Config flow `user` step: `SelectSelector` of municipalities served by a supported company (value NIS, label `Municipality.label`, searchable dropdown) and `NumberSelector` residents 0 to 30 (box mode). If the municipality has more than one company, a `company` step asks which. Entry `data = {municipality, company}`, `options = {residents}`, title = municipality name. Abort `single_instance_allowed` comes from the manifest flag.
   - Options flow `init` step: residents, `track_comfort` boolean, `meter_entity` (`EntitySelector`, domain `sensor`, device class `water`), billing month and day (`NumberSelector`). Uses `merge_options` and `validate_options`; errors shown per field.
   - `sensor.py`: one `DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name=DEVICE_NAME, entry_type=DeviceEntryType.SERVICE)`; `_attr_has_entity_name = True`; translation keys equal the entity keys so the names produce the contract entity IDs. Price sensors: unit `EUR/m³`, `suggested_display_precision = 4`, state class `measurement`. Basic volume: `m³`. Fixed charge: `EUR`, precision 2. Attributes per the spec (components excl. VAT, `vat_rate`, `company`, `municipality`, `tariff_year`, `valid_from`, sources; fixed charge breakdown).
@@ -225,10 +228,15 @@ def test_breakdown(self):
   - Repair issues (`homeassistant.helpers.issue_registry.async_create_issue`, not fixable, severity warning): `tariffs_missing` with placeholder `year` when `tariff.year < today.year`; `municipality_unknown` with placeholder `municipality` when `tariff_for` raises `LookupError` (all sensors unavailable). Each is deleted again when the condition clears.
   - `strings.json` and `en.json` identical; `nl.json` Dutch. UI copy, for example the `tariffs_missing` title: "Water tariffs for {year} are missing" / "Watertarieven voor {year} ontbreken", description telling the user to update the integration.
 
-- [ ] **Step 1:** Implement the files above.
-- [ ] **Step 2:** Run `python3 -m unittest discover -s tests -v`. Expected: all PASS (the glue is not imported by the tests; this checks nothing broke).
-- [ ] **Step 3:** Run `python3 -m py_compile custom_components/watertarief/*.py`. Expected: no output.
-- [ ] **Step 4:** Commit `feat: config flow, options and sensors`; push the branch and check that the `Validate` workflow's hassfest, HACS and tests jobs pass (`gh run list --branch feat/integration --limit 3`). Fix and re-push until green.
+- [ ] **Step 1: Write the failing tests** (use `freezer` for time, `async_fire_time_changed` for the midnight job, `mock_restore_cache_with_extra_data` for restore, `hass.states.async_set` for the meter; municipality NIS codes from the `data_minimal` fixture):
+  - `test_config_flow.py`: `test_user_step_creates_entry` (title = municipality name, `data` has municipality and company, `options` has residents); `test_split_municipality_asks_company`; `test_second_setup_aborts` (`single_instance_allowed`); `test_options_meter_required_error` (error on `meter_entity` field); `test_options_saved_and_reloaded`.
+  - `test_sensor.py`: `test_contract_entity_ids` (exactly the six IDs from Global Constraints exist with tracking on, and only the first four with it off); `test_values_two_residents` (with the fixture's 2026 values equal to Oudenburg 2026: basic 6.9793, comfort 13.9585, volume 90, fixed charge 63.6, using `pytest.approx` on the float state); `test_attributes` (components, `vat_rate`, `tariff_year` 2026); `test_new_year_switches_without_restart` (freeze 2026-12-31 23:59, then 2027-01-01 00:00:06 and fire time changed: state equals the 2027 fixture price).
+  - `test_comfort_sensor.py`: `test_meter_increments_lower_remaining` (meter 100 then 100.5: remaining 89.5); `test_zero_reading_ignored` (100, 0, 100.3: remaining 89.7); `test_litre_meter` (unit `L`, 100000 then 100500: remaining 89.5); `test_switch_to_comfort` (consumption passes 90: current price equals comfort price); `test_state_restored_after_restart`; `test_unsupported_unit_issue` (unit `gal`: comfort sensors unavailable, issue `unsupported_meter_unit`).
+  - `test_repairs.py`: `test_tariffs_missing_issue_raised_and_cleared` (freeze 2028-01-02: issue `tariffs_missing` with `year` 2028; freeze back to 2027: issue gone after the midnight job); `test_municipality_unknown_issue` (entry with an unknown NIS: entry loads, sensors unavailable, issue `municipality_unknown`).
+- [ ] **Step 2:** Run `.venv/bin/pytest -v`. Expected: FAIL (integration does not set up).
+- [ ] **Step 3:** Implement the files above.
+- [ ] **Step 4:** Run `.venv/bin/pytest -v` and `python3 -m unittest discover -s tests -v`. Expected: all PASS.
+- [ ] **Step 5:** Commit `feat: config flow, options and sensors`; push the branch and check that the `Validate` workflow's hassfest, HACS and tests jobs pass (`gh run list --branch feat/integration --limit 3`). Fix and re-push until green.
 
 ---
 
@@ -243,7 +251,7 @@ def test_breakdown(self):
 - Produces:
   - `tools/sources.json`: list of `{"id", "url", "kind": "html" | "pdf", "parser": "<name>" | null, "target": "<data file it updates>"}`.
   - `tools/parsers.py`: `PARSERS: dict[str, Callable[[str], dict[str, Decimal]]]`, one per parseable source; each takes normalised text and returns the values it found, raising `ValueError` when the layout is not recognised.
-  - `tools/watch_tariffs.py`: `def normalise(kind: str, body: bytes) -> str` (HTML: strip tags/scripts, collapse whitespace; PDF: `pypdf` text, imported inside the function); `def has_changed(source_id: str, text: str, snapshot_dir: Path) -> bool`; `def propose(source: dict, text: str, data_root: Path) -> dict[str, Any] | None` (updated JSON content for the target file, or `None` when there is no parser or it raises); `def issue_title(source_id: str) -> str` and `def branch_name(source_id: str) -> str` (`tariff-update/<id>`); `main()` that for each changed source writes the snapshot, then either writes the proposal, runs `python3 -m unittest discover -s tests`, and opens or updates the PR on `branch_name` with an old/new table, links and the test result, or opens or updates an issue titled `issue_title`. GitHub operations via the `gh` CLI with `GH_TOKEN: ${{ github.token }}`.
+  - `tools/watch_tariffs.py`: `def normalise(kind: str, body: bytes) -> str` (HTML: strip tags/scripts, collapse whitespace; PDF: `pypdf` text, imported inside the function); `def has_changed(source_id: str, text: str, snapshot_dir: Path) -> bool`; `def propose(source: dict, text: str, data_root: Path) -> dict[str, Any] | None` (updated JSON content for the target file, or `None` when there is no parser or it raises); `def issue_title(source_id: str) -> str` and `def branch_name(source_id: str) -> str` (`tariff-update/<id>`); `main()` that for each changed source writes the snapshot, then either writes the proposal, runs `python3 -m unittest discover -s tests`, and opens or updates the PR on `branch_name` with an old/new table, links and the test result (only the pure `tests/` suite: the PR changes data only, and installing Home Assistant in the watcher job is not worth it), or opens or updates an issue titled `issue_title`. GitHub operations via the `gh` CLI with `GH_TOKEN: ${{ github.token }}`.
   - `tariff-watch.yml`: `on.schedule` crons `"17 6 * * 1"` (weekly), `"17 6 * 11,12,1 *"` (daily November to January), `"7 7 1 11 *"` (yearly checklist); `workflow_dispatch`. Permissions `contents: write`, `pull-requests: write`, `issues: write`. The yearly cron opens the checklist issue "Yearly check: gemeentelijke exceptions and municipality mergers for `<next year>`" instead of watching.
 
 - [ ] **Step 1: Write the failing tests** (stdlib only; `pypdf` is not needed because fixtures are already text): `test_normalise_html_strips_tags`, `test_has_changed_first_run_true`, `test_has_changed_same_text_false`, `test_has_changed_new_text_true`, one `test_parser_<id>` per parser asserting the 2026 values from `docs/tariff-rules.md` on its fixture, `test_parser_rejects_unknown_layout` (`ValueError`), `test_propose_returns_none_without_parser`, `test_branch_and_issue_names_are_stable`.
@@ -264,5 +272,5 @@ def test_breakdown(self):
 
 - [ ] **Step 1:** Write `README.md` in the style of `ha-energiebe/README.md`: unofficial-integration disclaimer (not affiliated with De Watergroep, VMM or VNR; check your invoice), install through the Home Assistant Marketplace as a custom repository, setup, the entity table, how to use `basic_price` or `current_price` in the Energy panel, comfort tracking, what happens when tariffs are missing, how tariffs are updated, and how to add a water company (data file, municipality entries, source).
 - [ ] **Step 2:** Create the icon: a simple water drop, generated with a short Pillow script kept in the scratchpad (only the PNGs are committed).
-- [ ] **Step 3:** Ask the human partner before touching their Home Assistant. With approval, copy `custom_components/watertarief` to HA `192.168.50.13` `/config/custom_components/`, restart, set up Oudenburg with 2 residents, and check: `sensor.watertarief_basic_price` = 6.9793 (shown 6.9793), comfort 13.9585, basic volume 90, fixed charge 63.60; then turn on comfort tracking with `sensor.water_meter_water` and check `current_price` and `remaining_basic_volume` appear. Document the change in the vault (Homelab Changelog and `Home Assistant.md`) per the homelab rule.
+- [ ] **Step 3:** Final smoke test (the HA tests in Task 6 are the real proof). Ask the human partner before touching their Home Assistant. With approval, copy `custom_components/watertarief` to HA `192.168.50.13` `/config/custom_components/`, restart, set up Oudenburg with 2 residents, and check: `sensor.watertarief_basic_price` = 6.9793 (shown 6.9793), comfort 13.9585, basic volume 90, fixed charge 63.60; then turn on comfort tracking with `sensor.water_meter_water` and check `current_price` and `remaining_basic_volume` appear. Document the change in the vault (Homelab Changelog and `Home Assistant.md`) per the homelab rule.
 - [ ] **Step 4:** Commit `docs: readme and brand`; push; open a PR `feat/integration` to `main` only when the human partner asks for it.
