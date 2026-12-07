@@ -1,4 +1,4 @@
-# Watertarieven Vlaanderen: design
+# Watertarief Vlaanderen: design
 
 Date: 2026-12-07. Status: draft for review.
 
@@ -110,8 +110,8 @@ it are the ones willing to configure a meter sensor.
 
 ## Naming
 
-- Display name **Watertarieven Vlaanderen**; repo `modbase/ha-watertarieven`; domain
-  `watertarieven`.
+- Display name **Watertarief Vlaanderen**; repo `modbase/ha-watertarief`; domain
+  `watertarief`.
 - Dutch name because users search for "watertarief"; "Vlaanderen" because the rules are Flemish;
   no company name so other companies fit. README and code in English, like `ha-energiebe`.
 
@@ -139,18 +139,18 @@ rental) is a non-goal; allowing it later would change entity IDs, so it stays ou
 
 ### Entities
 
-One device named "Watertarieven". Entities use `has_entity_name`, so with that device name they
+One device named "Watertarief". Entities use `has_entity_name`, so with that device name they
 get the IDs below. Unique IDs are built from the config entry ID and a fixed key, so later
 releases never change them. Prices incl. VAT.
 
 | Entity | Key | Unit | Default |
 | --- | --- | --- | --- |
-| `sensor.watertarieven_basic_price` | `basic_price` | EUR/m³ | on |
-| `sensor.watertarieven_comfort_price` | `comfort_price` | EUR/m³ | on |
-| `sensor.watertarieven_basic_volume` | `basic_volume` | m³ | on |
-| `sensor.watertarieven_fixed_charge` | `fixed_charge` | EUR (per year) | on |
-| `sensor.watertarieven_current_price` | `current_price` | EUR/m³ | only with comfort tracking |
-| `sensor.watertarieven_remaining_basic_volume` | `remaining_basic_volume` | m³ | only with comfort tracking |
+| `sensor.watertarief_basic_price` | `basic_price` | EUR/m³ | on |
+| `sensor.watertarief_comfort_price` | `comfort_price` | EUR/m³ | on |
+| `sensor.watertarief_basic_volume` | `basic_volume` | m³ | on |
+| `sensor.watertarief_fixed_charge` | `fixed_charge` | EUR (per year) | on |
+| `sensor.watertarief_current_price` | `current_price` | EUR/m³ | only with comfort tracking |
+| `sensor.watertarief_remaining_basic_volume` | `remaining_basic_volume` | m³ | only with comfort tracking |
 
 Price sensor attributes: the components excl. VAT (drinking water, bovengemeentelijke,
 gemeentelijke), VAT rate, water company, municipality, tariff year in use, `valid_from`, and a
@@ -181,7 +181,7 @@ Assistant repair issue: "Water tariffs for `<year>` are missing; update the inte
 
 ## Data model
 
-Data ships in `custom_components/watertarieven/data/`:
+Data ships in `custom_components/watertarief/data/`:
 
 - `flanders.json`: per `valid_from`, the bovengemeentelijke price and vastrecht part, the
   gemeentelijke rule (factor 1.15 and the vastrecht part), and the per-resident discounts that
